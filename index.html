@@ -165,7 +165,7 @@ body.modal{overflow:hidden}
 .stepper{border-radius:13px;border:1px solid #d1e0d8}
 .stepper input{width:53px;background:white;outline:none;border:0;text-align:center;font-weight:650}
 .picks{gap:8px;overflow-x:auto;padding:9px 0 0;scrollbar-width:none}
-.pill{min-height:36px;border-radius:18px;background:var(--mint);color:var(--green);font-size:14px;font-weight:550;padding:6px 15px;white-space:nowrap}
+.picks .pill{flex:none;max-width:100%;min-height:36px;border-radius:18px;background:var(--mint);color:var(--green);font-size:14px;font-weight:550;padding:6px 15px;white-space:normal}
 .photoEntry{gap:12px}
 .photoEntry .thumb{height:69px;width:69px}
 .photoEntry .pair{grid-template-columns:4fr 6fr;gap:7px}
@@ -275,6 +275,15 @@ nav button{white-space:nowrap}
  .toolModes button{gap:5px;font-size:14px}
 }
 
+/* 商品詳細で価格メモは1行だけ表示し、編集画面では全文を保持する。 */
+.priceHistory.block{padding-top:7px}
+.priceHistory .historyRow{display:grid;grid-template-columns:minmax(0,1fr) auto 17px;gap:6px 10px;align-items:center;padding:12px 0}
+.historyRow .money{text-align:right}
+.historyRow>.priceMemo{grid-column:1/-1;min-width:0;display:flex;align-items:center;gap:6px;color:#365b50;font-size:14px;line-height:1.5}
+.priceMemo svg{color:var(--green)}
+.priceMemo span{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#priceNote{resize:vertical;min-height:68px}
+@media(max-width:365px){.priceHistory .historyRow{column-gap:7px}}
 </style>
 </head>
 <body>
@@ -335,9 +344,11 @@ const KRStore = (() => {
       check(id!=='new' && str(name,80,true),'店舗名');
       return {id,name};
     });
-    const prices = rows(d.prices,'価格',new Set(),({id,pid,sid,yen,date,sale}) => {
+    const prices = rows(d.prices,'価格',new Set(),({id,pid,sid,yen,date,sale,note}) => {
       check(pids.has(pid) && sids.has(sid) && price(yen) && validDate(date) && flag(sale),'価格履歴');
-      return {id,pid,sid,yen,date,sale};
+      // 旧版の価格にはメモがない。空欄なら従来と同じ形式で保存する。
+      check(note===undefined || str(note,500),'価格メモ');
+      return {id,pid,sid,yen,date,sale,...(note?{note}:{})};
     });
     const list = rows(d.list,'買い物',new Set(),({id,pid,sid,qty,done,paid}) => {
       check(pids.has(pid) && (sid === '' || sids.has(sid)) && Number.isInteger(qty) && qty > 0 && qty <= 9999 && flag(done),'買い物一覧');
@@ -574,6 +585,7 @@ const KRStore = (() => {
 
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const defs={
+memo:'<path d="M13 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v8l-8 8Z"/><path d="M13 21v-6a2 2 0 0 1 2-2h6M7.5 8h9M7.5 12h3"/>',
 grid:'<rect x="3" y="3" width="7" height="7" rx="1.7"/><rect x="14" y="3" width="7" height="7" rx="1.7"/><rect x="3" y="14" width="7" height="7" rx="1.7"/><rect x="14" y="14" width="7" height="7" rx="1.7"/>',
 percent:'<path d="M5 19 19 5"/><circle cx="7" cy="7" r="2.7"/><circle cx="17" cy="17" r="2.7"/>',
 cart:'<path d="M2 4h3l3 12h11l3-9H6M10 20h.1m7.9 0h.1"/><circle cx="10" cy="20" r="1"/><circle cx="18" cy="20" r="1"/>',
@@ -822,11 +834,13 @@ function home(){
 }
 function star(p){return ib('fav',p.fav?'お気に入りから外す':'お気に入りにする','star',p.id,'ib star'+(p.fav?' filled':''))}
 function prodRow(p,picker=false){
- const o=offers(p.id)[0];
+ // 未購入の商品の数量を増やす場合、追加後も一覧の指定店を使う。
+ const r=picker?rowFor(p.id):null,active=r&&!r.done;
+ const o=active?offerFor(r):offers(p.id)[0];
  return `<div class="entry catalog">
  ${photoButton(p)}
  <button class="copy" ${attr(picker?'include':'detail',p.id)}>${title(p)}
- ${o?`<small class="sub">${esc(shop(o.sid).name)} ・ ${yen(o.yen)}${o.sale?' 特売':''}</small>`:`<small class="sub">${esc(p.category||'価格未登録')}</small>`}
+ ${o?`<small class="sub">${esc(shop(o.sid).name)} ・ ${yen(o.yen)}${o.sale?' 特売':''}</small>`:`<small class="sub">${esc(active?missingLabel(p.id,r.sid):p.category||'価格未登録')}</small>`}
  ${o&&p.amount?`<small class="unit">${esc(unitText(p,o.yen))}</small>`:''}
  </button>${picker?ib('include','追加','plus',p.id,'ib mint'):star(p)}</div>`;
 }
@@ -1061,9 +1075,9 @@ function settings(){
  <section class="panel padded flow"><h3>バックアップ</h3><p class="hint">商品 ${D.products.length}件 ・ 写真 ${D.products.filter(p=>p.photo).length}枚 ・ 店舗 ${D.shops.length}件<br>価格履歴 ${D.prices.length}件 ・ 買い物一覧 ${D.list.length}品</p>
  ${btn('export','写真を含めて保存','save','','btn primary')}
  ${btn('import','ファイルから復元','restore')}
- <p class="hint">保存したファイルには写真やメモも含まれます。大切に保管してください。</p></section>
+ <p class="hint">保存したファイルには写真やメモも含まれます。大切に保管してください。${D.prices.some(o=>o.note)?'<br>価格メモを残すには、Ver.1.3以降で保存・復元してください。':''}</p></section>
  <section class="panel padded flow"><h3 class="left">${icon('shield',20)}データの保存先</h3><p class="hint">この端末のブラウザ内に保存します。アプリから商品情報や写真を外部へ送信することはありません。ブラウザのデータを消すと記録も消えます。機種やブラウザを変更するときは、事前にバックアップしてください。</p></section>
- <div class="version">買い物ロード　Ver.1.2.1</div>`;
+ <div class="version">買い物ロード　Ver.1.3.1</div>`;
 }
 function render(){
  const h=tab==='home';
@@ -1263,14 +1277,15 @@ button.cmp-main{min-height:44px}
     </svg><div class="cmp-range"><span>${dateLabel(shown[0].date)}</span><span>${dateLabel(latest.date)}</span></div><div class="cmp-chartkey"><span>${rows.length>30?'直近30件':'全'+rows.length+'件'}・確認日順　</span>${legend}</div>`;
     return stats+chart;
   }
-  function chart(id){
+  function chart(id,selectedShop=''){
     const day=today();const rows=D.prices.filter(r=>r.pid===id&&r.date<=day);
     if(!rows.length) return '';
     const latest=rows.reduce((a,b)=>a.date>b.date?a:b);
     const stores=[...new Set(rows.map(r=>r.sid))].map(s=>[s,shop(s)?.name||'']).sort((a,b)=>nameSort(a[1],b[1]));
-    const choice=stores.length>1?pick('価格推移の店舗','shop',stores,latest.sid):'';
+    const sid=stores.some(([key])=>key===selectedShop)?selectedShop:latest.sid;
+    const choice=stores.length>1?pick('価格推移の店舗','shop',stores,sid):'';
     const historyTitle=stores.length===1?`<span class="cmp-caption">${shopName(latest.sid)}</span>`:'<span class="cmp-caption">店舗別</span>';
-    return `<section class="cmp-graph" data-cmp-product="${id}"><div class="cmp-charthead"><span class="cmp-inline">${icon('history',19)}価格推移${rows.some(r=>r.sale)?'（特売含む）':''}</span>${historyTitle}</div>${choice}<div class="cmp-trend">${trend(id,latest.sid)}</div></section>`;
+    return `<section class="cmp-graph" data-cmp-product="${id}"><div class="cmp-charthead"><span class="cmp-inline">${icon('history',19)}価格推移${rows.some(r=>r.sale)?'（特売含む）':''}</span>${historyTitle}</div>${choice}<div class="cmp-trend">${trend(id,sid)}</div></section>`;
   }
   document.addEventListener('click', ev=>{
     const btn=ev.target.closest('[data-cmp-mode]');
@@ -1303,9 +1318,10 @@ button.cmp-main{min-height:44px}
 
 const layer=$('#layer'), sheet=$('#sheet');
 let rowDraft=null;
-function showSheet(kind,heading,body,id=''){
+function showSheet(kind,heading,body,id='',priceId=''){
  if(topDialog==='detail'&&modalId===id&&(kind==='price'||kind==='edit')){
-  rowDraft={pid:id,quantity:$('#qty').value,sid:$('#targetShop')?.value};
+  rowDraft={pid:id,quantity:$('#qty').value,sid:$('#targetShop')?.value,
+    scrollTop:sheet.scrollTop,priceId,trendSid:$('#sheet select[data-cmp="shop"]')?.value};
  }
  $('#msg').hidden=true;
  sheetSession++;currentPhoto=null;
@@ -1321,7 +1337,7 @@ function closeSheet(){
  sheet.innerHTML='';topDialog=null;modalId='';currentPhoto=null;
 }
 function back(){
- if((topDialog==='price'||topDialog==='edit')&&modalId)return detail(modalId);
+ if((topDialog==='price'||topDialog==='edit')&&modalId&&rowDraft?.pid===modalId)return detail(modalId);
  if(topDialog==='create')return addDialog($('#name')?.value||'');
  closeSheet()
 }
@@ -1351,26 +1367,45 @@ function listControls(p,r,draft){
  ${r?`<div class="pair">${btn('remove','一覧から外す','',p.id,'btn quiet') }${btn('applyRow','変更を保存','',p.id,'btn primary')}</div>`:btn('applyRow','買い物一覧に追加','plus',p.id,'btn primary')}
  </section>`;
 }
-function detail(pid){
+function priceMemoLine(o){
+ const text=o.note?.trim();
+ if(!text)return '';
+ const first=text.split(/[\r\n\u2028\u2029]/,1)[0].trimEnd();
+ return `<span class="priceMemo">${icon('memo',15)}<span>${esc(first)}${first.length<text.length?'…':''}</span></span>`;
+}
+function detail(pid,savedPriceId=''){
  const p=prod(pid),r=rowFor(pid);
  if(!p)return closeSheet();
  const draft=rowDraft?.pid===pid?rowDraft:null;
  rowDraft=null;
  const history=D.prices.filter(o=>o.pid===pid).reverse().sort((a,b)=>b.date.localeCompare(a.date));
- const chart=Compare.chart(pid);
+ const chart=Compare.chart(pid,savedPriceId&&!draft?.priceId?'':draft?.trendSid);
  showSheet('detail','商品詳細',`<div class="detailHero left">${photoButton(p)}<div class="copy">${title(p)}<small class="sub">${esc(p.category||'未分類')}</small></div>${star(p)}</div>
+ <section class="block priceHistory"><div class="between"><h3>価格履歴</h3>${btn('price','価格を追加','plus',pid,'link')}</div>
+ ${!history.length?'<p class="hint">お店と税込価格を登録すると、ここに履歴が残ります。</p>':
+ history.map(o=>`<button ${attr('editPrice',o.id)} class="entry historyRow">
+ <span class="copy"><b>${esc(shop(o.sid).name)}</b><small class="sub">${o.date.replaceAll('-','/')} ・ ${o.sale?'特売':'通常'}${o.date>today()?' ・ 未来日（集計外）':''}</small>
+ ${p.amount?`<small class="unit">${esc(unitText(p,o.yen))}</small>`:''}</span>${money(o.yen)}${icon('edit',17)}${priceMemoLine(o)}</button>`).join('')}</section>
  ${p.note?`<p class="note">${esc(p.note)}</p>`:''}
  <div class="pair">${btn('edit','商品を編集','edit',pid)}${btn('price','価格を登録','tag',pid,'btn pale')}</div>
  ${listControls(p,r,draft)}
  ${p.category||offers(pid).length?btn('compare','価格を比較','compare',pid):''}
  ${chart?`<div class="block">${chart}</div>`:''}
- <section class="block"><div class="between"><h3>価格履歴</h3>${btn('price','価格を追加','plus',pid,'link')}</div>
- ${!history.length?'<p class="hint">お店と税込価格を登録すると、ここに履歴が残ります。</p>':
- history.map(o=>`<button ${attr('editPrice',o.id)} class="entry">
- <span class="copy"><b>${esc(shop(o.sid).name)}</b><small class="sub">${o.date.replaceAll('-','/')} ・ ${o.sale?'特売':'通常'}${o.date>today()?' ・ 未来日（集計外）':''}</small>
- ${p.amount?`<small class="unit">${esc(unitText(p,o.yen))}</small>`:''}</span>${money(o.yen)}${icon('edit',17)}</button>`).join('')}</section>
  ${btn('deleteProduct','商品と価格履歴を削除','trash',pid,'link danger centered')}`,pid);
- lineTotal()
+ lineTotal();
+ if(!draft)return;
+ // 編集・取り消しでは元の位置へ。新しく登録した場合は先頭から表示する。
+ if(!savedPriceId||draft.priceId)sheet.scrollTop=draft.scrollTop;
+ if(!savedPriceId)return;
+ // 確認日を変更して行が移動した場合、保存した記録が見える位置に戻す。
+ const target=sheet.querySelector('[data-act="editPrice"][data-id="'+savedPriceId+'"]');
+ if(!target)return;
+ const top=sheet.querySelector('.bar').getBoundingClientRect().bottom;
+ const bottom=sheet.getBoundingClientRect().bottom;
+ const rect=target.getBoundingClientRect();
+ if(rect.top<top||rect.bottom>bottom){
+  sheet.scrollTop+=rect.top-top-Math.max(0,(bottom-top-rect.height)/2);
+ }
 }
 function quantity(){
  const value=norm($('#qty').value);
@@ -1403,7 +1438,9 @@ function priceFields(o,standalone=false){
  <label class="field">価格の種類<select name="kind">${opt('regular','通常価格',o?.sale?'sale':'regular')}${opt('sale','特売価格',o?.sale?'sale':'regular')}</select></label></div>
  <p id="rate" class="unit" hidden></p>
  <p class="hint">0円も登録できます。価格を入力した場合は店舗を指定してください。</p>
- <label class="field">価格確認日<input name="date" type="date" min="0001-01-01" max="${today()}" value="${o?.date||today()}"></label></div>`;
+ <label class="field">価格確認日<input name="date" type="date" min="0001-01-01" max="${today()}" value="${o?.date||today()}"></label>
+ <label class="field"><span>価格メモ<span class="optional">任意</span></span>
+ <textarea name="priceNote" id="priceNote" aria-label="価格メモ" rows="2" maxlength="500" placeholder="例　クーポン利用、ポイント還元あり">${esc(o?.note)}</textarea></label></div>`;
 }
 function priceDialog(pid,priceId){
  const o=D.prices.find(o=>o.id===priceId),p=prod(pid);
@@ -1411,7 +1448,7 @@ function priceDialog(pid,priceId){
  <form id="priceForm" data-price="${priceId||''}" class="flow">${priceFields(o,true)}
  ${!p.amount?'<p class="hint">商品を編集して内容量を入力すると、単価を表示できます。</p>':''}
  <button class="btn primary" type="submit">${o?'変更を保存':'価格を登録'}</button>
- ${o?btn('deletePrice','この価格を削除','trash',o.id,'link danger centered'):''}</form>`,pid);
+ ${o?btn('deletePrice','この価格を削除','trash',o.id,'link danger centered'):''}</form>`,pid,priceId);
  recalc()
 }
 function photoUI(p){
@@ -1471,7 +1508,10 @@ function requireText(v,label){
 function readPrice(fd,pid,id,required){
  let sid=fd.get('sid'),shopText=sid==='new'?fd.get('store').trim():'',s=null;
  const raw=fd.get('yen').trim(),price=numberOf(raw);
- if(!required&&!raw&&!shopText&&(!sid||sid==='new'))return {};
+ const note=(fd.get('priceNote')??'').replace(/\r\n?/g,'\n').trim();
+ if(!required&&!raw&&!shopText&&!note&&(!sid||sid==='new'))return {};
+ checkInput(note.length<=500,'価格メモは500文字以内で入力してください。','priceNote');
+ checkInput(!note||raw,'価格メモを残すには、税込価格を入力してください。','yen');
  checkInput(validYen(raw),'価格は0〜99,999,999円の整数で入力してください。','yen');
  if(sid==='new'){
   checkInput(shopText,'店舗名を入力してください。','store');
@@ -1481,7 +1521,7 @@ function readPrice(fd,pid,id,required){
  checkInput(shop(sid)||s,'価格を登録する店舗を選んでください。','sid');
  const date=fd.get('date');checkInput(date,'価格確認日を入力してください。','date');
  checkInput(date<=today(),'価格確認日は今日以前の日付を選んでください。','date');
- return {newShop:s,price:{id:id||uid(),pid,sid,yen:price,date,sale:fd.get('kind')==='sale'}}
+ return {newShop:s,price:{id:id||uid(),pid,sid,yen:price,date,sale:fd.get('kind')==='sale',...(note?{note}:{})}}
 }
 function appendPrice(d,record){
  if(!record?.price)return;
@@ -1520,7 +1560,7 @@ async function submit(e){
  case 'priceForm':{
   const rec=readPrice(fd,id,f.dataset.price,true);
   if(!await mutate(d=>appendPrice(d,rec)))return;
-  render();detail(id);toast('価格を保存しました');break
+  render();detail(id,rec.price.id);toast('価格を保存しました');break
  }
  case 'shopForm':{
   const name=requireText(fd.get('name'),'店舗名');
