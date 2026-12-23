@@ -299,6 +299,39 @@ nav button{white-space:nowrap}
 .cartGroup{min-width:0;font-weight:inherit;line-height:1.6}
 .storeBadge{display:inline-block;vertical-align:middle;max-width:100%;padding:1px 7px;background:#e2f1e9;color:#34634e;border-radius:7px;font-size:12px;font-weight:550;margin-inline:6px 0;overflow-wrap:anywhere}
 
+.categorySettings,.catManageRow,.catFormLine,.catButtons,.catOption,.catIcon{display:flex;align-items:center}
+.categorySettings{width:100%;padding:13px 15px;gap:10px;margin-bottom:14px;text-align:left}
+.catIcon{border-radius:11px;justify-content:center;width:36px;height:36px;flex-shrink:0;background:var(--mint);color:var(--green)}
+.catTotal,.catManageList>.between span,.catManageRow small{font-weight:500;color:var(--muted);font-size:14px;white-space:nowrap}
+.catTotal{margin-left:auto}
+.categorySettings>svg{transform:rotate(-90deg);color:var(--muted)}
+#addCatForm{gap:7px}
+.catFormLine{gap:8px}
+.catFormLine .field{flex:1}
+.catFormLine .btn{width:auto;min-width:78px;gap:4px;border-radius:12px}
+.catManageList>.between{margin-top:6px;padding-bottom:9px;border-bottom:1px solid var(--line)}
+.catManageList p{margin-top:14px}
+.catManageRow{width:100%;gap:13px;padding:15px 2px;font-weight:600;min-height:56px;border-bottom:1px solid var(--line);text-align:left}
+.catManageRow span{min-width:0;overflow-wrap:anywhere;flex:1}
+.catManageRow svg{color:var(--green)}
+.catPicker{min-width:0}
+#catTitle{font-size:14px;font-weight:650;color:#304f45}
+#catTitle .optional{font-size:13px}
+#catCount{color:var(--green);font-size:13px;font-weight:600}
+.catButtons{flex-wrap:wrap;gap:7px;margin-top:9px}
+.catOption{max-width:100%;border-radius:24px;font-size:14px;min-height:44px;font-weight:600;justify-content:center;gap:5px;padding:7px 18px;background:#f6f9f7;border:1px solid #d5e4dc;color:#3b5a50}
+.catOption span{min-width:0;overflow-wrap:anywhere}
+.catOption svg{display:none}
+.catOption[aria-pressed=true]{background:var(--green);border-color:var(--green);color:white;padding-inline:6px 9px}
+.catOption[aria-pressed=true] svg{display:block}
+.catLinks{gap:4px;margin-bottom:-6px}
+.catLinks button{font-size:14px}
+.catLinks [aria-expanded=true] svg{transform:rotate(45deg)}
+#catPrimary{margin-top:8px;font-size:13px}
+#catEditor{margin-top:8px}
+.catBlock .groupLine .left{min-width:0;overflow-wrap:anywhere}
+@media(max-width:365px){.categorySettings{gap:7px;padding-inline:11px}.catOption{padding-inline:16px}.catOption[aria-pressed=true]{padding-inline:5px 6px}.catLinks button{font-size:13px}}
+
 </style>
 </head>
 <body>
@@ -349,12 +382,29 @@ const KRStore = (() => {
         return map(r);
       });
     }
-    const products = rows(d.products,'商品',pids,({id,name,maker,category,amount,unit,note,fav,photo}) => {
+    // 旧版は商品ごとの category のみ。空の一覧は全削除済みとして扱う。
+    const catalogue = new Map();
+    function register(value) {
+      check(str(value,80,true) && !/[\x00\r\n]/.test(value),'カテゴリー名');
+      const key = norm(value);
+      if(!catalogue.has(key)) catalogue.set(key,value.trim());
+      return catalogue.get(key);
+    }
+    if(own(d,'categories')){
+      check(Array.isArray(d.categories),'カテゴリー一覧');
+      d.categories.forEach(register);
+    }
+    const products = rows(d.products,'商品',pids,p => {
+      const {id,name,maker,category,amount,unit,note,fav,photo} = p;
       check(str(name,80,true) && str(maker,80) && str(category,80) && str(note,500),'商品情報');
       check((amount === null || (Number.isFinite(amount) && amount >= 0.000001 && amount <= 99999999)) && units.has(unit),'内容量・単位');
       check(flag(fav) && flag(photo),'商品設定');
-      return {id,name,maker,category,amount,unit,note,fav,photo};
+      const source = own(p,'categories') ? p.categories : category.trim() ? [category] : [];
+      check(Array.isArray(source),'商品のカテゴリー');
+      const links = [...new Set(source.map(register))];
+      return {id,name,maker,...categoryFields(links),amount,unit,note,fav,photo};
     });
+    const categories = catalogue.size || own(d,'categories') ? [...catalogue.values()] : defaultCategories();
     const knownTypes = new Map(shopTypes.map(value=>[norm(value),value]));
     const shops = rows(d.shops,'店舗',sids,({id,name,type}) => {
       check(id!=='new' && str(name,80,true),'店舗名');
@@ -378,7 +428,7 @@ const KRStore = (() => {
       check(paid === null || (done && obj(paid) && price(paid.yen) && sids.has(paid.sid)),'購入済み金額');
       return {id,pid,sid,qty,done,paid:paid && {yen:paid.yen,sid:paid.sid}};
     });
-    return {products,shops,prices,list,sort:d.sort,sale:d.sale};
+    return {products,categories,shops,prices,list,sort:d.sort,sale:d.sale};
   }
 
   const photoIds = data => new Set((data?.products || []).filter(p=>p.photo).map(p=>p.id));
@@ -652,8 +702,8 @@ const units=['g','kg','ml','L','個','枚','本','袋','箱','パック','m','cm
 const groceries=['牛乳','卵','食パン','トマト','にんじん','玉ねぎ','バナナ','豚肉','ティッシュ'];
 const tabs={home:['cart','買い物'],categories:['grid','カテゴリー'],products:['product','商品'],shops:['store','店舗'],settings:['settings','設定']};
 const sorts={added:'登録順',shop:'店舗順',category:'カテゴリー順'};
-const blankProduct=(name='')=>({id:uid(),name,category:'',maker:'',note:'',fav:false,amount:null,unit:'g',photo:false});
-let D={products:[],shops:[],prices:[],list:[],sale:true,sort:'shop'};
+const blankProduct=(name='')=>({id:uid(),name,...categoryFields([]),maker:'',note:'',fav:false,amount:null,unit:'g',photo:false});
+let D={categories:defaultCategories(),products:[],shops:[],prices:[],list:[],sale:true,sort:'shop'};
 let tab='home',searchText='',onlyFav=false,busy=false,topDialog=null,modalId='',currentPhoto=null,sheetSession=0,toastTimer;
 const prod=id=>D.products.find(p=>p.id===id);
 const shop=id=>D.shops.find(p=>p.id===id);
@@ -736,7 +786,7 @@ const ib=(act,label,ico,id='',cls='ib')=>`<button ${attr(act,id)} class="${cls}"
 const opt=(key,title,current)=>`<option value="${esc(key)}"${key===current?' selected':''}>${esc(title)}</option>`;
 function thumb(p){
  if(p.photo)return `<span class="thumb"><img data-photo="${p.id}" alt="${esc(p.name)}の写真"></span>`;
- let index=groceries.findIndex(k=>p.name.includes(k)||p.category===k);
+ let index=groceries.findIndex(k=>p.name.includes(k)||p.categories.includes(k));
  if(index<0 && /たまご|玉子/.test(p.name))index=1;
  if(index<0 && /人参/.test(p.name))index=4;
  if(index<0 && /たまねぎ|玉葱/.test(p.name))index=5;
@@ -852,7 +902,7 @@ function cartRows(rows){
   groups.get(key).items.push(r)
  }
  return [...groups.values()].sort((a,b)=>compareTypes(a.type,b.type)||compareTypes(a.label||'',b.label||'')).map(({label,type,items})=>
- `<div class="groupLine between"><span class="left">${icon(byShop?'store':'tag',17)}<strong class="cartGroup">${esc(label||(byShop?'店舗未指定':'未分類'))}${type?`<small class="storeBadge">${esc(type)}</small>`:''}</strong></span><span>${items.length}品</span></div><div class="panel rows">${items.map(cartItem).join('')}</div>`).join('');
+ `<div class="groupLine between"><span class="left">${icon(byShop?'store':'tag',17)}<strong class="cartGroup">${esc(byShop?label||'店舗未指定':categoryLabel(label))}${type?`<small class="storeBadge">${esc(type)}</small>`:''}</strong></span><span>${items.length}品</span></div><div class="panel rows">${items.map(cartItem).join('')}</div>`).join('');
 }
 
 function home(){
@@ -871,13 +921,13 @@ function prodRow(p,picker=false){
  return `<div class="entry catalog">
  ${photoButton(p)}
  <button class="copy" ${attr(picker?'include':'detail',p.id)}>${title(p)}
- ${o?`<small class="sub">${esc(shop(o.sid).name)} ・ ${yen(o.yen)}${o.sale?' 特売':''}</small>`:`<small class="sub">${esc(active?missingLabel(p.id,r.sid):p.category||'価格未登録')}</small>`}
+ ${o?`<small class="sub">${esc(shop(o.sid).name)} ・ ${yen(o.yen)}${o.sale?' 特売':''}</small>`:`<small class="sub">${esc(active?missingLabel(p.id,r.sid):categoryText(p)||'価格未登録')}</small>`}
  ${o&&p.amount?`<small class="unit">${esc(unitText(p,o.yen))}</small>`:''}
  </button>${picker?ib('include','追加','plus',p.id,'ib mint'):star(p)}</div>`;
 }
 function filtered(q,f){
  q=norm(q);
- return D.products.slice().reverse().filter(p=>(!f||p.fav)&&[p.name,p.category,p.maker].some(s=>norm(s).includes(q))).sort((a,b)=>Number(b.fav)-Number(a.fav));
+ return D.products.slice().reverse().filter(p=>(!f||p.fav)&&[p.name,...p.categories,p.maker].some(s=>norm(s).includes(q))).sort((a,b)=>Number(b.fav)-Number(a.fav));
 }
 function catalog(){
  const rows=filtered(searchText,onlyFav);
@@ -1034,7 +1084,134 @@ function changeDiscount(mode){
  updateDiscount();
 }
 
-// 商品に登録したカテゴリーを直接参照する。null は全件、空文字列は未分類。
+// 商品カテゴリーは選択した順に保存。買い物一覧だけは先頭を使い、二重に数えない。
+function defaultCategories(){
+ return ['食品','飲料','お菓子','日用品','医薬品','ペット用品','家電','カー用品'];
+}
+function categoryFields(categories){
+ return {category:categories[0]||'',categories};
+}
+function categoryText(p){
+ return p.categories.join(' ・ ');
+}
+function categoryLabel(s){
+ return !s?'未分類':['すべて','未分類'].includes(norm(s))?s+'（カテゴリー）':s;
+}
+function categoryName(raw,choices,original=''){
+ const name=raw.trim(),key=norm(name);
+ checkInput(!!key,'カテゴリー名を入力してください。');
+ checkInput(name.length<=80&&!/[\x00\r\n]/.test(name),'カテゴリー名は改行なしの80文字以内で入力してください。');
+ if(name!==original)checkInput(!['すべて','未分類'].includes(key),'「すべて」と「未分類」は表示用の名前です。別の名前を入力してください。');
+ checkInput(!choices.some(s=>s!==original&&norm(s)===key),'同じ名前のカテゴリーがあります。');
+ return name;
+}
+function categorySettings(){
+ return `<button class="panel categorySettings" ${attr('manageCats')}>
+ <span class="catIcon">${icon('grid',20)}</span><strong>カテゴリーを編集</strong>
+ <span class="catTotal">${D.categories.length}件</span>${icon('chev',17)}</button>`;
+}
+function manageCategories(){
+ const counts=new Map(D.categories.map(c=>[c,0]));
+ for(const p of D.products)for(const name of p.categories)counts.set(name,counts.get(name)+1);
+ const rows=D.categories.map(name=>`<button class="catManageRow" ${attr('editCat',name)} aria-label="${esc(name)}を編集">
+ <span>${esc(name)}</span><small>${counts.get(name)}品</small>${icon('edit',18)}</button>`).join('');
+ showSheet('manageCats','カテゴリーの編集',`<form id="addCatForm" class="flow">
+ <label class="field" for="addCatName">新しいカテゴリー</label>
+ <div class="catFormLine"><div class="field"><input id="addCatName" name="catName" placeholder="例　冷凍食品" maxlength="80" autocomplete="off" required></div>
+ <button class="btn primary" type="submit">${icon('plus',17)}追加</button></div></form>
+ <div class="catManageList"><div class="between"><h3>登録済み</h3><span>${D.categories.length}件</span></div>
+ ${rows||'<p class="hint">ここで追加すると、商品登録で選べるようになります。</p>'}</div>`);
+}
+function editCategory(name){
+ if(!D.categories.includes(name))return;
+ const count=D.products.filter(p=>p.categories.includes(name)).length;
+ showSheet('editCat','カテゴリーを編集',`<form id="renameCatForm" class="flow">
+ <label class="field">カテゴリー名<input name="catName" maxlength="80" value="${esc(name)}" required autocomplete="off"></label>
+ <p class="hint">${count?'登録済みの'+count+'品にも変更を反映します。':'このカテゴリーに登録された商品はありません。'}</p>
+ <button class="btn primary" type="submit">変更を保存</button></form>
+ ${btn('deleteCat','このカテゴリーを削除','trash',name,'link danger centered')}`,name);
+}
+async function saveCategory(oldName,name){
+ if(oldName&&!D.categories.includes(oldName))return;
+ if(oldName===name){manageCategories();return}
+ const update=values=>values.map(s=>s===oldName?name:s).filter(Boolean);
+ if(!await mutate(d=>{
+  if(!oldName){d.categories.push(name);return}
+  d.categories=update(d.categories);
+  for(const p of d.products)if(p.categories.includes(oldName))Object.assign(p,categoryFields(update(p.categories)));
+ }))return;
+ if(oldName&&categoryFilter===oldName)categoryFilter=name||null;
+ render();manageCategories();
+ toast(!oldName?'カテゴリーを追加しました':name?'カテゴリー名を変更しました':'カテゴリーを削除しました');
+}
+async function deleteCategory(name){
+ const items=D.products.filter(p=>p.categories.includes(name));
+ const orphaned=items.filter(p=>p.categories.length===1).length;
+ const message=['「'+name+'」を削除しますか？'];
+ if(items.length)message.push(items.length+'品からこのカテゴリーを外します。商品と価格履歴、ほかのカテゴリーは残ります。');
+ if(orphaned)message.push('ほかのカテゴリーがない'+orphaned+'品は「未分類」になります。');
+ if(confirm(message.join('\n')))await saveCategory(name,'');
+}
+
+// 写真や価格の入力を保ったまま、商品と新しいカテゴリーをまとめて保存する。
+let catDraft=null;
+function pickerStart(names){
+ catDraft={options:[...D.categories],chosen:[...names],expanded:false};
+ return `<section class="catPicker" aria-labelledby="catTitle">
+ <div class="between"><span id="catTitle">カテゴリー<span class="optional">複数選択可</span></span><span id="catCount" role="status"></span></div>
+ <div class="catButtons" role="group" aria-labelledby="catTitle" id="catButtons"></div>
+ <p id="catPrimary" class="hint" hidden></p>
+ <div class="between catLinks"><button class="link" ${attr('startCat')} aria-controls="catEditor" aria-expanded="false">${icon('plus',17)}新しいカテゴリー</button>
+ <button class="link" ${attr('expandCats')} aria-controls="catButtons" hidden></button></div>
+ <div id="catEditor" hidden><div class="catFormLine">
+ <label class="field"><input name="inlineCat" id="inlineCat" aria-label="新しいカテゴリー名" autocomplete="off" maxlength="80" placeholder="例　冷凍食品" enterkeyhint="done"></label>
+ ${btn('addInlineCat','追加','','','btn pale')}</div></div>
+ </section>`;
+}
+function pickerDraw(){
+ const {options,chosen,expanded}=catDraft;
+ const wrap=$('#catButtons'),active=document.activeElement;
+ const focus=wrap.contains(active)?active.dataset.id:null;
+ const selected=new Set(chosen),more=options.length>12;
+ const visible=expanded||!more?options:options.filter((v,i)=>i<8||selected.has(v));
+ wrap.innerHTML=visible.map(name=>`<button class="catOption" ${attr('toggleCat',name)} aria-pressed="${selected.has(name)}">${icon('check',16)}<span>${esc(name)}</span></button>`).join('')||'<p class="hint">カテゴリーを追加すると、ここから選べます。</p>';
+ const expand=$('[data-act="expandCats"]');
+ expand.hidden=!more||(!expanded&&visible.length===options.length);
+ expand.textContent=expanded?'閉じる':'すべて表示（'+options.length+'）';
+ expand.setAttribute('aria-expanded',String(expanded));
+ $('#catCount').textContent=chosen.length?chosen.length+'件選択中':'未選択';
+ $('#catPrimary').hidden=chosen.length<2;
+ $('#catPrimary').textContent=chosen.length>1?'買い物一覧の「カテゴリー順」では、最初に選んだ「'+chosen[0]+'」に表示します。':'';
+ if(focus!=null)[...wrap.children].find(b=>b.dataset.id===focus)?.focus({preventScroll:true});
+}
+function toggleCategory(name){
+ const {chosen}=catDraft;
+ const i=chosen.indexOf(name);
+ if(i<0)chosen.push(name);
+ else chosen.splice(i,1);
+ pickerDraw();
+}
+function showInlineCat(open){
+ $('#catEditor').hidden=!open;
+ $('[data-act="startCat"]').setAttribute('aria-expanded',String(open));
+ if(open)$('#inlineCat').focus();
+ else $('#inlineCat').value='';
+}
+function addInlineCategory(){
+ const el=$('#inlineCat');
+ try{
+  const name=categoryName(el.value,catDraft.options);
+  catDraft.options.push(name);
+  catDraft.chosen.push(name);
+  $('#msg').hidden=true;showInlineCat(false);pickerDraw();
+ }catch(e){el.focus();throw e}
+}
+function productCategories(){
+ if(!$('#catEditor').hidden&&$('#inlineCat').value.trim())addInlineCategory();
+ return categoryFields([...catDraft.chosen]);
+}
+
+// null は全件、空文字列は未分類。
 let categoryFilter=null;
 function categoryBag(){
  const count=D.list.filter(r=>!r.done).length;
@@ -1054,13 +1231,15 @@ function categoryItem(p){
 function categories(){
  const groups=new Map();
  for(const p of D.products){
-  if(!groups.has(p.category))groups.set(p.category,[]);
-  groups.get(p.category).push(p)
+  for(const key of p.categories.length?p.categories:['']){
+   if(!groups.has(key))groups.set(key,[]);
+   groups.get(key).push(p);
+  }
  }
  if(!groups.has(categoryFilter))categoryFilter=null;
  if(!groups.size)return empty('grid','まだ商品がありません','商品を登録すると、カテゴリー別にここから買い物一覧に追加できます。')+btn('newProduct','商品を登録','plus','','btn primary');
  const names=[...groups.keys()].sort((a,b)=>!a?1:!b?-1:a.localeCompare(b,'ja',{numeric:true}));
- const options=[['*','すべて',D.products.length],...names.map(k=>[':'+k,k||'未分類',groups.get(k).length])];
+ const options=[['*','すべて',D.products.length],...names.map(k=>[':'+k,categoryLabel(k),groups.get(k).length])];
  const selected=categoryFilter===null?'*':':'+categoryFilter;
  const choices=options.length>7||names.some(k=>k.length>12)?
  `<label class="field catSelect"><select id="categoryChoice" aria-label="カテゴリーを選択">${options.map(([val,label,n])=>opt(val,label+'（'+n+'）',selected)).join('')}</select></label>`:
@@ -1068,7 +1247,7 @@ function categories(){
  const shown=categoryFilter===null?names:[categoryFilter];
  const content=shown.map(key=>{
   const rows=groups.get(key).sort((a,b)=>Number(b.fav)-Number(a.fav)||a.name.localeCompare(b.name,'ja',{numeric:true}));
-  return `<section class="catBlock"><h2 class="groupLine between"><span class="left">${icon('tag',18)}${esc(key||'未分類')}</span><span>${rows.length}品</span></h2>
+  return `<section class="catBlock"><h2 class="groupLine between"><span class="left">${icon('tag',18)}${esc(categoryLabel(key))}</span><span>${rows.length}品</span></h2>
   <div class="panel rows">${rows.map(categoryItem).join('')}</div></section>`;
  }).join('');
  return choices+content+btn('catRegister','商品を登録','plus','','btn catRegister');
@@ -1176,16 +1355,16 @@ function settingTools(){
 }
 
 function settings(){
- return settingTools()+`<section class="panel padded flow"><h3>価格の比較と集計</h3>
+ return categorySettings()+settingTools()+`<section class="panel padded flow"><h3>価格の比較と集計</h3>
  ${btn('registered','登録商品の価格を比較','compare','','btn pale')}
  ${saleSwitch()}<p class="hint">各店舗で最後に確認した価格を使います。同じ日なら最後に登録した価格を優先します。オフにすると通常価格だけで比較します。</p>
  <p class="hint">特売の期限は自動判定しません。価格の確認日を参考にしてください。</p></section>
  <section class="panel padded flow"><h3>バックアップ</h3><p class="hint">商品 ${D.products.length}件 ・ 写真 ${D.products.filter(p=>p.photo).length}枚 ・ 店舗 ${D.shops.length}件<br>価格履歴 ${D.prices.length}件 ・ 買い物一覧 ${D.list.length}品</p>
  ${btn('export','写真を含めて保存','save','','btn primary')}
  ${btn('import','ファイルから復元','restore')}
- <p class="hint">保存したファイルには写真やメモも含まれます。大切に保管してください。${D.shops.some(s=>s.type)?'<br>店舗の種類を残すには、Ver.1.4以降で保存・復元してください。':D.prices.some(o=>o.note)?'<br>価格メモを残すには、Ver.1.3以降で保存・復元してください。':''}</p></section>
+ <p class="hint">保存したファイルには写真やメモも含まれます。大切に保管してください。<br>複数のカテゴリーや未使用のカテゴリーを残すには、Ver.1.5以降で保存・復元してください。</p></section>
  <section class="panel padded flow"><h3 class="left">${icon('shield',20)}データの保存先</h3><p class="hint">この端末のブラウザ内に保存します。アプリから商品情報や写真を外部へ送信することはありません。ブラウザのデータを消すと記録も消えます。機種やブラウザを変更するときは、事前にバックアップしてください。</p></section>
- <div class="version">買い物ロード　Ver.1.4</div>`;
+ <div class="version">買い物ロード　Ver.1.5</div>`;
 }
 function render(){
  const h=tab==='home';
@@ -1277,13 +1456,13 @@ button.cmp-main{min-height:44px}
   function select(id,which='category'){
     const p=prod(id);
     pid=p?.id||'';
-    cat=p?.category||'';
+    cat=tab==='categories'&&p?.categories.includes(categoryFilter)?categoryFilter:p?.category||'';
     mode=which==='category' && cat?'category':'product';
     rankBy='unit';
   }
   function view(){
     const items=D.products.slice().sort((a,b)=>nameSort(productLabel(a),productLabel(b)));
-    const groups=[...new Set(items.map(p=>p.category).filter(Boolean))].sort(nameSort);
+    const groups=[...new Set(items.flatMap(p=>p.categories))].sort(nameSort);
     if(!items.some(p=>p.id===pid)) pid=items.find(p=>D.prices.some(r=>r.pid===p.id))?.id||items[0]?.id||'';
     if(!groups.includes(cat)) cat=prod(pid)?.category||groups[0]||'';
     const tabs=`<div class="cmp-tabs" role="group" aria-label="比較方法">${[['product','商品別'],['category','カテゴリー別'],['basket','買い物かご']].map(([k,t])=>`<button type="button" data-cmp-mode="${k}" aria-pressed="${mode===k}">${t}</button>`).join('')}</div>`;
@@ -1299,7 +1478,7 @@ button.cmp-main{min-height:44px}
       results=empty('カテゴリーが未設定です','商品を編集して、比べたい商品に同じカテゴリーを設定してください。','商品を見る','tab','products');
     }else{
       controls=pick('比較するカテゴリー','category',groups.map(c=>[c,c]),cat);
-      results=byCategory(items.filter(p=>p.category===cat));
+      results=byCategory(items.filter(p=>p.categories.includes(cat)));
     }
     const tools=`<div class="cmp-actions"><button type="button" data-act="sale" aria-pressed="${D.sale}"><span class="cmp-switch" aria-hidden="true"></span>特売を含む</button>${mode==='category'&&cat?`<label class="cmp-pick"><select aria-label="比較の並び順" data-cmp="rank" style="min-height:44px;font-size:16px;padding-left:10px"><option value="unit" ${rankBy==='unit'?'selected':''}>単価が安い順</option><option value="price" ${rankBy==='price'?'selected':''}>価格が安い順</option></select></label>`:'<span class="cmp-caption">各店の最新価格・税込</span>'}</div>`;
     return `<div class="cmp-pane">${tabs}<div>${controls}${tools}</div>${results}</div>`;
@@ -1307,7 +1486,7 @@ button.cmp-main{min-height:44px}
 
   function byProduct(p){
     const rows=offers(p.id), best=rows[0]?.yen, diff=rows.length?rows[rows.length-1].yen-best:0;
-    const info=`<div class="cmp-product">${photoButton(p)}<button type="button" data-act="detail" data-id="${p.id}" class="cmp-main"><span class="cmp-name">${esc(p.name)}</span><span class="cmp-note">${esc([p.maker,sizeText(p),p.category].filter(Boolean).join(' ・ '))}</span></button><button class="cmp-link" type="button" data-act="detail" data-id="${p.id}">詳細</button></div>`;
+    const info=`<div class="cmp-product">${photoButton(p)}<button type="button" data-act="detail" data-id="${p.id}" class="cmp-main"><span class="cmp-name">${esc(p.name)}</span><span class="cmp-note">${esc([p.maker,sizeText(p),categoryText(p)].filter(Boolean).join(' ・ '))}</span></button><button class="cmp-link" type="button" data-act="detail" data-id="${p.id}">詳細</button></div>`;
     if(!rows.length) return `<div class="cmp-card">${info}</div>`+ empty(missingLabel(p.id),missingLabel(p.id)==='未来日のみ'?'商品詳細の価格履歴から確認日を修正してください。':D.prices.some(r=>r.pid===p.id)?'特売を含めると登録済みの価格を表示できます。':'商品詳細から店舗と価格を登録してください。','商品詳細を開く','detail',p.id);
     const deal=rows.length>=2?`<div class="cmp-deal"><span>最高値と最安値の差</span><strong class="cmp-best">${yen(diff)}</strong></div>`:'';
     return `<section class="cmp-card">${info}${deal}<div class="cmp-head"><span class="cmp-inline">${icon('store',19)}店舗別の価格</span><span class="cmp-caption">${rows.length}店舗</span></div>${rows.map(r=>{
@@ -1399,8 +1578,8 @@ button.cmp-main{min-height:44px}
     const btn=ev.target.closest('[data-cmp-mode]');
     if(!btn || btn.dataset.cmpMode===mode) return;
     mode=btn.dataset.cmpMode;
-    if(mode==='category'&&prod(pid)?.category) cat=prod(pid).category;
-    if(mode==='product'&&cat&&prod(pid)?.category!==cat) pid=D.products.find(p=>p.category===cat)?.id||pid;
+    if(mode==='category'&&prod(pid)?.category&&!prod(pid).categories.includes(cat)) cat=prod(pid).category;
+    if(mode==='product'&&cat&&!prod(pid)?.categories.includes(cat)) pid=D.products.find(p=>p.categories.includes(cat))?.id||pid;
     render();
   });
   document.addEventListener('change', ev=>{
@@ -1409,7 +1588,7 @@ button.cmp-main{min-height:44px}
     const {value}=el;
     switch(el.dataset.cmp){
       case 'product': pid=value;cat=prod(pid)?.category||'';break;
-      case 'category': cat=value;pid=D.products.find(p=>p.category===cat)?.id||pid;break;
+      case 'category': cat=value;if(!prod(pid)?.categories.includes(cat))pid=D.products.find(p=>p.categories.includes(cat))?.id||pid;break;
       case 'rank':rankBy=value;break;
       case 'shop':{
         const section=el.closest('.cmp-graph');
@@ -1442,9 +1621,10 @@ function showSheet(kind,heading,body,id='',priceId=''){
 function closeSheet(){
  rowDraft=null;
  sheetSession++;layer.hidden=true;$('#app').inert=false;document.body.classList.remove('modal');
- sheet.innerHTML='';topDialog=null;modalId='';currentPhoto=null;
+ sheet.innerHTML='';topDialog=null;modalId='';currentPhoto=null;catDraft=null;
 }
 function back(){
+ if(topDialog==='editCat')return manageCategories();
  if((topDialog==='price'||topDialog==='edit')&&modalId&&rowDraft?.pid===modalId)return detail(modalId);
  if(topDialog==='create')return addDialog($('#name')?.value||'');
  closeSheet()
@@ -1490,7 +1670,7 @@ function detail(pid,savedPriceId=''){
  rowDraft=null;
  const history=D.prices.filter(o=>o.pid===pid).reverse().sort((a,b)=>b.date.localeCompare(a.date));
  const chart=Compare.chart(pid,savedPriceId&&!draft?.priceId?'':draft?.trendSid);
- showSheet('detail','商品詳細',`<div class="detailHero left">${photoButton(p)}<div class="copy">${title(p)}<small class="sub">${esc(p.category||'未分類')}</small></div>${star(p)}</div>
+ showSheet('detail','商品詳細',`<div class="detailHero left">${photoButton(p)}<div class="copy">${title(p)}<small class="sub">${esc(categoryText(p)||'未分類')}</small></div>${star(p)}</div>
  <section class="block priceHistory"><div class="between"><h3>価格履歴</h3>${btn('price','価格を追加','plus',pid,'link')}</div>
  ${!history.length?'<p class="hint">お店と税込価格を登録すると、ここに履歴が残ります。</p>':
  history.map(o=>`<button ${attr('editPrice',o.id)} class="entry historyRow">
@@ -1569,9 +1749,9 @@ function photoUI(p){
  <div class="pair">${btn('take','撮影','camera') }${btn('pick','写真を選択','photo')}</div>
  ${currentPhoto||(currentPhoto===undefined&&p?.photo)?btn('dropPhoto','写真を削除','','','link danger'):''}</div></div>`;
 }
-function editor(pid='',name='',toList=false){
+function editor(pid='',name='',toList=false,initialCat=''){
  const p=prod(pid)||blankProduct(name);
- const cats=[...new Set(D.products.map(x=>x.category).filter(Boolean))];
+
  const mode=pid?'edit':toList?'create':'newProduct';
  showSheet(mode,pid?'商品の編集':toList?'商品を追加':'商品を登録',`<form id="productForm" class="flow">
  <label class="field">商品名<input required id="name" name="name" maxlength="80" autocomplete="off" value="${esc(p.name)}" placeholder="例　アカシア蜂蜜"></label>
@@ -1580,17 +1760,14 @@ function editor(pid='',name='',toList=false){
  <label class="field">内容量<input id="amount" name="amount" type="text" inputmode="decimal" maxlength="20" placeholder="例　500" value="${p.amount??''}"></label>
  <label class="field">単位<select name="unit" id="unit">${units.map(u=>opt(u,u,p.unit)).join('')}</select></label>
  </div>
- <div><label class="field">カテゴリー<input name="category" id="category" list="categories" type="text" placeholder="例　蜂蜜" maxlength="80" value="${esc(p.category)}" autocomplete="off"></label>
- <datalist id="categories">${cats.map(s=>opt(s,s)).join('')}</datalist>
- ${cats.length?`<div class="picks">${cats.slice().reverse().map(s=>btn('category',esc(s),'',s,'pill')).join('')}</div>`:''}
- <p class="hint">同じカテゴリーの商品は、内容量が違っても単価を比べられます。</p></div>
+ ${pickerStart(!pid&&initialCat&&D.categories.includes(initialCat)?[initialCat]:p.categories)}
  ${!pid?`<section class="block flow"><h3>店舗と価格<span class="optional">任意</span></h3>${priceFields()}</section>`:''}
  <label class="field">メーカー名<input name="maker" maxlength="80" type="text" value="${esc(p.maker)}" placeholder="任意"></label>
  <label class="field">メモ<textarea name="note" rows="2" maxlength="500" placeholder="任意">${esc(p.note)}</textarea></label>
  <label class="left optCheck"><input name="fav" type="checkbox" ${p.fav?'checked':''}>お気に入りに追加</label>
  ${pid?'':`<label class="left optCheck"><input name="toList" type="checkbox" ${toList?'checked':''}>買い物一覧にも追加</label>`}
  <div class="submitBar"><button type="submit" class="btn primary" id="saveProduct">${pid?'変更を保存':toList?'登録して追加':'商品を登録'}</button></div></form>`,pid);
- currentPhoto=undefined;$('#preview').innerHTML=photoUI(p);hydrate()
+ currentPhoto=undefined;$('#preview').innerHTML=photoUI(p);pickerDraw();hydrate()
 }
 function shopDialog(id=''){
  const s=shop(id);
@@ -1658,15 +1835,21 @@ async function submit(e){
   if(matches.length>1){addDialog(name);toast('追加する商品を選んでください。');break}
   await include(matches[0]?.id,name);break
  }
+ case 'addCatForm':case 'renameCatForm':{
+  const old=f.id==='renameCatForm'?id:'';
+  const name=categoryName(fd.get('catName'),D.categories,old);
+  await saveCategory(old,name);break
+ }
  case 'productForm':{
   if($('#saveProduct').disabled)return;
   let name=requireText(fd.get('name'),'商品名'),raw=fd.get('amount').trim(),amount=raw?numberOf(raw):null;
   checkInput(!raw||validAmount(raw),'内容量は0より大きく、99,999,999以下の数値で入力してください。小数は6桁までです。','amount');
-  const pid=id||uid(),prev=prod(pid),cat=fd.get('category').trim();
-  const p={id:pid,name,unit:fd.get('unit'),amount,maker:fd.get('maker').trim(),category:D.products.find(x=>norm(x.category)===norm(cat))?.category||cat,note:fd.get('note').trim(),fav:fd.has('fav'),photo:currentPhoto===undefined?!!prev?.photo:!!currentPhoto};
+  const pid=id||uid(),prev=prod(pid);
+  const p={id:pid,name,unit:fd.get('unit'),amount,maker:fd.get('maker').trim(),...productCategories(),note:fd.get('note').trim(),fav:fd.has('fav'),photo:currentPhoto===undefined?!!prev?.photo:!!currentPhoto};
   const rec=id?null:readPrice(fd,pid,'',false);
   if(prev&&D.prices.some(o=>o.pid===id)&&(p.amount!==prev.amount||p.unit!==prev.unit)&&prev.amount&&!confirm('過去の価格も変更後の内容量で単価を計算します。別の容量の商品を比べる場合は、新しい商品として登録してください。変更しますか？'))return;
   const ok=await mutate(d=>{
+   d.categories=[...new Set([...d.categories,...p.categories])];
    if(prev)d.products[d.products.findIndex(x=>x.id===pid)]=p;
    else d.products.push(p);
    appendPrice(d,rec);if(fd.has('toList'))addTo(d,pid)
@@ -1745,7 +1928,14 @@ async function onAction(e){
  case 'tab':go(id);break;
  case 'filterStores':filterStores(id);break;
  case 'catPick':pickCategory(id);break;
- case 'catRegister':editor();$('#category').value=categoryFilter||'';break;
+ case 'catRegister':editor('','',false,categoryFilter);break;
+ case 'manageCats':manageCategories();break;
+ case 'editCat':editCategory(id);break;
+ case 'deleteCat':await deleteCategory(id);break;
+ case 'toggleCat':toggleCategory(id);break;
+ case 'startCat':showInlineCat($('#catEditor').hidden);break;
+ case 'addInlineCat':addInlineCategory();break;
+ case 'expandCats':catDraft.expanded=!catDraft.expanded;pickerDraw();break;
  case 'tool':settingsMode=id;render();break;
  case 'clearPair':pairInputs=blankPair();render();$('[data-pair="quantity"]').focus();break;
  case 'registered':go('compare');break;
@@ -1768,7 +1958,6 @@ async function onAction(e){
  }
  case 'nozoom':$('#light').hidden=true;$('#light button').innerHTML='';break;
  case 'dropPhoto':currentPhoto=null;$('#preview').innerHTML=photoUI();break;
- case 'category':$('#category').value=id;break;
  case 'fav':{
   if(!await mutate(d=>d.products.find(x=>x.id===id).fav=!p.fav))return;
   render();if(topDialog==='detail')el.outerHTML=star(prod(id));
@@ -1861,7 +2050,13 @@ document.addEventListener('change',async e=>{
  catch(err){toast(err.message,4100)}
  finally{if(session===sheetSession){$('#saveProduct').disabled=false;$('#preview').innerHTML=photoUI(prod(modalId));hydrate()}}
 });
-document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(!$('#light').hidden)$('#light button').click();else if(!layer.hidden)back()}});
+document.addEventListener('keydown',e=>{
+ if(e.isComposing||e.keyCode===229)return;
+ if(e.key==='Enter'&&e.target.id==='inlineCat'){
+  e.preventDefault();if(!busy&&!e.repeat)try{addInlineCategory()}catch(err){toast(err.message)}
+  return;
+ }
+ if(e.key==='Escape'){if(!$('#light').hidden)$('#light button').click();else if(!layer.hidden)back()}});
 window.addEventListener('resize',()=>document.documentElement.style.setProperty('--dockHeight',($('#dock').offsetHeight+15)+'px'));
 (async()=>{
  try{D=await KRStore.load()||D;render()}
